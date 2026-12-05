@@ -76,11 +76,30 @@ async function main() {
 
   const current = JSON.parse(await readFile(EPISODES_PATH, "utf8"));
   const knownIds = new Set(current.map((e) => e.videoId));
-  const maxNum = current.reduce((max, e) => Math.max(max, e.num), 0);
 
   const uploads = await fetchRecentUploads();
-  const candidates = [];
+  let changed = false;
 
+  // 1) Videos ya cargados: si en YouTube les corrigieron el título o el número
+  //    (pasó con Banda XXI: se subió como #23 y después lo pasaron a #22), se actualizan.
+  for (const entry of uploads) {
+    if (!knownIds.has(entry.videoId)) continue;
+    const match = entry.title.match(TITLE_RE);
+    if (!match) continue;
+    const ep = current.find((e) => e.videoId === entry.videoId);
+    const num = parseInt(match[1], 10);
+    const title = cleanGuestName(match[2]);
+    if (ep.num !== num || ep.title !== title) {
+      console.log(`Corrección desde YouTube: #${ep.num} ${ep.title} -> #${num} ${title}`);
+      ep.num = num;
+      ep.title = title;
+      changed = true;
+    }
+  }
+
+  // 2) Videos nuevos
+  const maxNum = current.reduce((max, e) => Math.max(max, e.num), 0);
+  const candidates = [];
   for (const entry of uploads) {
     if (knownIds.has(entry.videoId)) continue;
     const match = entry.title.match(TITLE_RE);
@@ -90,22 +109,34 @@ async function main() {
     candidates.push({ num, videoId: entry.videoId, title: cleanGuestName(match[2]) });
   }
 
-  if (candidates.length === 0) {
+  if (candidates.length) {
+    const durations = await fetchDurations(candidates.map((c) => c.videoId));
+    // Un mismo número puede venir en varios videos (especiales con recortes por
+    // artista, como la #20 del Teatro Broadway): queda solo el más largo, el programa completo.
+    const byNum = new Map();
+    for (const cand of candidates) {
+      cand.duration = durations[cand.videoId] || "";
+      const prev = byNum.get(cand.num);
+      if (!prev || durationSeconds(cand.duration) > durationSeconds(prev.duration)) byNum.set(cand.num, cand);
+    }
+    const picked = [...byNum.values()].sort((a, b) => b.num - a.num);
+    for (const cand of picked) console.log(`Nueva Sotaneada detectada: #${cand.num} — ${cand.title} (${cand.videoId})`);
+    current.unshift(...picked);
+    changed = true;
+  }
+
+  if (!changed) {
     console.log("Sin Sotaneadas nuevas. Nada para actualizar.");
     return;
   }
+  current.sort((a, b) => b.num - a.num);
+  await writeFile(EPISODES_PATH, JSON.stringify(current, null, 2) + "\n", "utf8");
+  console.log(`episodes.json actualizado (${current.length} Sotaneadas).`);
+}
 
-  candidates.sort((a, b) => a.num - b.num);
-
-  const durations = await fetchDurations(candidates.map((c) => c.videoId));
-  for (const cand of candidates) {
-    cand.duration = durations[cand.videoId] || "";
-    console.log(`Nueva Sotaneada detectada: #${cand.num} — ${cand.title} (${cand.videoId})`);
-  }
-
-  const updated = [...candidates.reverse(), ...current];
-  await writeFile(EPISODES_PATH, JSON.stringify(updated, null, 2) + "\n", "utf8");
-  console.log(`episodes.json actualizado con ${candidates.length} episodio(s) nuevo(s).`);
+// "1:03:17" / "36:31" -> segundos
+function durationSeconds(d) {
+  return (d || "0").split(":").reduce((acc, part) => acc * 60 + (parseInt(part, 10) || 0), 0);
 }
 
 main().catch((err) => {

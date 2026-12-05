@@ -809,9 +809,9 @@
         </div>
 
         <div class="stat-strip">
-          <div class="stat"><b id="stat-ig">235K</b><span>Seguidores IG</span></div>
-          <div class="stat"><b id="stat-yt">69,6K</b><span>Suscriptores YT</span></div>
-          <div class="stat"><b id="stat-episodes">11</b><span>Sotaneadas</span></div>
+          <div class="stat"><b id="stat-ig">301K</b><span>Seguidores IG</span></div>
+          <div class="stat"><b id="stat-yt">88K</b><span>Suscriptores YT</span></div>
+          <div class="stat"><b id="stat-episodes">22</b><span>Sotaneadas</span></div>
         </div>
       </div>
 
@@ -1105,7 +1105,7 @@
     if (!episodes || !episodes.length) return;
 
     var statEl = document.getElementById('stat-episodes');
-    if (statEl) statEl.textContent = String(episodes.length);
+    if (statEl) statEl.textContent = String(episodes.reduce(function(m, e){ return Math.max(m, e.num); }, 0));
 
     var latest = episodes[0];
     var latestIframe = document.getElementById('latest-ep-iframe');

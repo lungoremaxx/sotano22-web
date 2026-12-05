@@ -108,7 +108,8 @@ function instagramStaleAlert(updatedAt) {
   if (days <= IG_STALE_DAYS) return false;
   const msg = `ATENCIÓN: seguidores de Instagram sin actualizar hace ${days} días (último OK: ${updatedAt}).`;
   const now = new Date();
-  const weeklyRun = process.env.GITHUB_EVENT_NAME !== "schedule" || (now.getUTCDay() === 1 && now.getUTCHours() < 12);
+  // GitHub demora los cron varias horas: se avisa en cualquier corrida del lunes (hora AR)
+  const weeklyRun = process.env.GITHUB_EVENT_NAME !== "schedule" || new Date(now.getTime() - 3 * 3600e3).getUTCDay() === 1;
   if (!weeklyRun) {
     console.log(msg);
     return false;
