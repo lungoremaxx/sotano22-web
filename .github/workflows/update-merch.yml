@@ -23,9 +23,8 @@ jobs:
         with:
           node-version: "20"
 
+      # Lee la lista del Worker tablero-redes, no de la API de Tienda Nube (ver el script).
       - name: Sincronizar productos visibles de Tienda Nube
-        env:
-          TIENDANUBE_TOKEN: ${{ secrets.TIENDANUBE_TOKEN }}
         run: node scripts/update-merch.mjs
 
       - name: Commitear y pushear si hay cambios
