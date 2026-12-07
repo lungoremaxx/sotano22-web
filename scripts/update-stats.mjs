@@ -1,8 +1,7 @@
 // Actualiza stats.json con:
 // - suscriptores de YouTube, via la Data API v3 (secret YOUTUBE_API_KEY)
-// - seguidores de Instagram, via la Graph API de Meta (secret META_PAGE_TOKEN).
-//   Se leen a traves de la pagina de Facebook "Sotano 22", que tiene vinculada
-//   la cuenta @sotano.22. El token es un token de pagina que no vence.
+// - seguidores de Instagram: primero desde tablero-redes (cuenta de TonoSound, token que no vence);
+//   si no responde, con el token de la página de Sótano (secret META_PAGE_TOKEN), como antes.
 // Si falla YouTube, el job termina en error (GitHub manda mail).
 // Si falla Instagram solo se loguea, salvo que el número lleve más de
 // IG_STALE_DAYS sin actualizarse: ahí el job falla una vez por semana (lunes)
@@ -41,7 +40,28 @@ async function fetchYoutubeSubscribers() {
   return parseInt(item.statistics.subscriberCount, 10);
 }
 
+// Fuente principal: el tablero (tablero-redes) lee @sotano.22 desde la cuenta de TonoSound, con un token
+// de usuario del sistema que no vence. Así la web no depende de ningún token de la página de Sótano.
+const TABLERO_IG_URL = "https://tablero-redes.tinchotrejo7.workers.dev/sotano-instagram.json";
+let instagramPorTablero = false;
+
 async function fetchInstagramFollowers() {
+  try {
+    const res = await fetch(TABLERO_IG_URL);
+    const d = await res.json();
+    if (res.ok && typeof d.seguidores === "number") {
+      instagramPorTablero = true;
+      return d.seguidores;
+    }
+    console.log(`Tablero sin seguidores (${d.error || res.status}); pruebo con META_PAGE_TOKEN.`);
+  } catch (err) {
+    console.log(`Tablero no respondió (${err.message}); pruebo con META_PAGE_TOKEN.`);
+  }
+  return fetchInstagramFollowersConToken();
+}
+
+// Respaldo: token de la página (el de antes; Meta le corta el acceso a datos a los 90 días).
+async function fetchInstagramFollowersConToken() {
   if (!META_PAGE_TOKEN) {
     console.log("Sin META_PAGE_TOKEN: se saltea Instagram.");
     return null;
@@ -97,7 +117,13 @@ async function main() {
   }
 
   if (instagramStaleAlert(stats.instagram_updated_at)) failed = true;
-  if (META_PAGE_TOKEN) {
+  if (instagramPorTablero) {
+    // Ya no se depende del token de la página: no hay vencimiento que vigilar.
+    if (stats.meta_token_vence !== undefined) {
+      delete stats.meta_token_vence;
+      changed = true;
+    }
+  } else if (META_PAGE_TOKEN) {
     const token = await metaTokenHealthy();
     if (!token.healthy) failed = true;
     // Fecha en que Meta corta el acceso a datos ("sin_limite" si no vence). La lee el tablero
