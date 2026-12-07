@@ -97,8 +97,17 @@ async function main() {
   }
 
   if (instagramStaleAlert(stats.instagram_updated_at)) failed = true;
+  if (META_PAGE_TOKEN) {
+    const token = await metaTokenHealthy();
+    if (!token.healthy) failed = true;
+    // Fecha en que Meta corta el acceso a datos ("sin_limite" si no vence). La lee el tablero
+    // (tablero-redes) para avisar por Telegram 14 días antes. Es solo una fecha, nada secreto.
+    if (token.vence !== undefined && stats.meta_token_vence !== token.vence) {
+      stats.meta_token_vence = token.vence;
+      changed = true;
+    }
+  }
   if (changed) await writeFile(STATS_PATH, JSON.stringify(stats, null, 2) + "\n", "utf8");
-  if (META_PAGE_TOKEN && !(await metaTokenHealthy())) failed = true;
   if (failed) process.exit(1);
 }
 
@@ -118,7 +127,8 @@ function instagramStaleAlert(updatedAt) {
   return true;
 }
 
-// El token de pagina no vence, pero Meta corta el acceso a datos a los 90 dias
+// Con token de usuario del sistema (ver "Renovar token Instagram") el acceso no vence.
+// Con token de pagina comun, Meta corta el acceso a datos a los 90 dias
 // (data_access_expires_at). Avisamos con tiempo haciendo fallar el job, asi
 // GitHub manda mail. Se renueva con el script "Renovar token Instagram" (fuera del repo).
 const EXPIRY_WARNING_DAYS = 21;
@@ -129,21 +139,26 @@ async function metaTokenHealthy() {
     url.searchParams.set("input_token", META_PAGE_TOKEN);
     const res = await fetch(url, { headers: { Authorization: `Bearer ${META_PAGE_TOKEN}` } });
     const { data } = await res.json();
-    const expiresAt = data?.data_access_expires_at;
-    if (!expiresAt) return true;
+    if (!data) return { healthy: true };
+    const expiresAt = data.data_access_expires_at;
+    if (!expiresAt) {
+      console.log("Token de Meta: acceso a datos sin límite.");
+      return { healthy: true, vence: "sin_limite" };
+    }
+    const vence = new Date(expiresAt * 1000).toISOString().slice(0, 10);
     const daysLeft = Math.floor((expiresAt * 1000 - Date.now()) / 86_400_000);
     if (daysLeft > EXPIRY_WARNING_DAYS) {
       console.log(`Token de Meta: acceso a datos por ${daysLeft} días más.`);
-      return true;
+      return { healthy: true, vence };
     }
     console.error(
       `ATENCIÓN: el acceso a datos del token de Meta vence en ${daysLeft} días ` +
         `(${new Date(expiresAt * 1000).toLocaleDateString("es-AR")}). Renovar META_PAGE_TOKEN.`
     );
-    return false;
+    return { healthy: false, vence };
   } catch (err) {
     console.error("No se pudo verificar el vencimiento del token de Meta:", err.message);
-    return true;
+    return { healthy: true };
   }
 }
 
